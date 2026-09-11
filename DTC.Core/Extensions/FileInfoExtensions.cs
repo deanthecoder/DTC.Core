@@ -93,7 +93,10 @@ public static class FileInfoExtensions
             return;
         
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            Process.Start("explorer.exe", $"/select,\"{info.FullName}\"");
+        {
+            if (!BrowseLauncher.TryLaunch(info.FullName))
+                Process.Start("explorer.exe", $"/select,\"{info.FullName}\"");
+        }
         else
             Process.Start("open", $"-R \"{info.FullName}\"");
     }

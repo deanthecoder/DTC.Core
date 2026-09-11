@@ -185,8 +185,15 @@ public static class DirectoryInfoExtensions
     /// </summary>
     public static void Explore(this DirectoryInfo directoryInfo)
     {
-        var toOpen = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "explorer.exe" : "open";
-        Process.Start(toOpen, directoryInfo.FullName);
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            if (!BrowseLauncher.TryLaunch(directoryInfo.FullName))
+                Process.Start("explorer.exe", directoryInfo.FullName);
+        }
+        else
+        {
+            Process.Start("open", directoryInfo.FullName);
+        }
     }
 
     public static DirectoryInfo Clone(this DirectoryInfo info) =>
