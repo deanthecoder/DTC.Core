@@ -6,14 +6,15 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Threading;
 
 namespace DTC.Core.Gaming;
 
 public class PixelGameWindow : Window
 {
     private readonly Stopwatch m_clock = new();
-    private readonly DispatcherTimer m_timer = new() { Interval = TimeSpan.FromSeconds(1.0 / 60) };
+    private const int TicksPerSecond = 60;
+    private readonly Action<TimeSpan> m_draw;
+    private long m_lastTick;
     private readonly int[] m_frame;
     private readonly CrtDisplay m_image;
     private bool m_displayKeyHeld;
@@ -51,7 +52,7 @@ public class PixelGameWindow : Window
             if (change.Property == WindowStateProperty)
                 Cursor = WindowState == WindowState.FullScreen ? m_hiddenCursor : null;
         };
-        m_timer.Tick += (_, _) => UpdateFrame();
+        m_draw = UpdateFrame;
         Opened += (_, _) =>
         {
             m_gamepad = GamepadController.TryOpen(m_game.SetGamepadKey);
@@ -63,7 +64,7 @@ public class PixelGameWindow : Window
                     m_noticeTime = 3;
                 };
             m_clock.Start();
-            m_timer.Start();
+            RequestAnimationFrame(m_draw);
         };
         Deactivated += (_, _) =>
         {
@@ -73,7 +74,7 @@ public class PixelGameWindow : Window
         };
         Closed += (_, _) =>
         {
-            m_timer.Stop();
+            m_clock.Stop();
             m_gamepad?.Dispose();
             m_game.Dispose();
             m_image.Dispose();
@@ -126,10 +127,19 @@ public class PixelGameWindow : Window
         ? key is Key.LWin or Key.RWin
         : key is Key.LeftAlt or Key.RightAlt;
 
-    private void UpdateFrame()
+    private void UpdateFrame(TimeSpan _)
     {
-        var elapsed = m_clock.Elapsed.TotalSeconds;
-        m_clock.Restart();
+        if (!m_clock.IsRunning)
+            return;
+        RequestAnimationFrame(m_draw);
+
+        // Round to the nearest simulation tick so a slightly early refresh
+        // doesn't repeat a frame. Skip extra refreshes on faster displays.
+        var tick = (long)(m_clock.Elapsed.TotalSeconds * TicksPerSecond + 0.5);
+        if (tick == m_lastTick)
+            return;
+        var elapsed = (tick - m_lastTick) / (double)TicksPerSecond;
+        m_lastTick = tick;
         m_gamepad?.Poll(IsActive);
         if (m_padNotice.IsVisible)
         {
