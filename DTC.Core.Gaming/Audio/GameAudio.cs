@@ -45,8 +45,12 @@ public sealed class GameAudio : IDisposable
         }
     }
 
-    public void Play(string path, float pan = 0.5f, float volume = 1)
+    public void Play(string path, float pan = 0.5f, float volume = 1) => Play(path, pan, volume, 1);
+
+    /// <summary>Pitch is a playback rate multiplier. Values below one sound deeper and last longer.</summary>
+    public void Play(string path, float pan, float volume, float pitch)
     {
+        if (!float.IsFinite(pitch) || pitch <= 0) throw new ArgumentOutOfRangeException(nameof(pitch));
         lock (m_lock)
         {
             if (m_closed)
@@ -61,6 +65,7 @@ public sealed class GameAudio : IDisposable
                 // Raylib 5.5 takes the left-channel weight. Our pan increases to screen right.
                 Raylib.SetSoundVolume(sound, EffectVolume * Math.Clamp(volume, 0, 1));
                 Raylib.SetSoundPan(sound, 1 - pan);
+                Raylib.SetSoundPitch(sound, pitch);
                 Raylib.PlaySound(sound);
             }
         }
