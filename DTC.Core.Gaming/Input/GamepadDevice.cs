@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using SDL;
 using static SDL.SDL3;
 using static SDL.SDL_GamepadAxis;
@@ -19,6 +20,11 @@ internal sealed unsafe class GamepadDevice : IDisposable
     public string Name { get; }
     public bool Connected => SDL_JoystickConnected(m_stick);
     public uint Held { get; set; }
+    public bool StickUp { get; set; }
+    public Vector2 Aim { get; private set; }
+    public bool LeftTrigger { get; private set; }
+    public bool RightTrigger { get; private set; }
+    private float m_lastStrength;
 
     private GamepadDevice(SDL_JoystickID id, SDL_Gamepad* pad, SDL_Joystick* stick)
     {
@@ -57,6 +63,21 @@ internal sealed unsafe class GamepadDevice : IDisposable
         return m_hasAxes ? (SDL_GetJoystickAxis(m_stick, 0), SDL_GetJoystickAxis(m_stick, 1)) : default;
     }
 
+    public void ReadAim()
+    {
+        if (m_pad == null) return;
+        var stick = new Vector2(SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_RIGHTX),
+            SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_RIGHTY));
+        // Ignore the return stroke when the stick springs back through centre.
+        float strength = stick.Length();
+        int deadZone = Aim == Vector2.Zero ? 9000 : 7000;
+        Aim = strength >= deadZone && strength >= m_lastStrength * 0.7f ? stick / strength : Vector2.Zero;
+        m_lastStrength = strength;
+        // Separate engage and release thresholds keep a light touch from chattering.
+        LeftTrigger = SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > (LeftTrigger ? 4800 : 8000);
+        RightTrigger = SDL_GetGamepadAxis(m_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > (RightTrigger ? 4800 : 8000);
+    }
+
     public bool Pressed(SDL_GamepadButton button)
     {
         if (m_pad != null) return SDL_GetGamepadButton(m_pad, button);
@@ -67,6 +88,7 @@ internal sealed unsafe class GamepadDevice : IDisposable
             SDL_GAMEPAD_BUTTON_NORTH => 2,
             SDL_GAMEPAD_BUTTON_SOUTH => 3,
             SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => 4,
+            SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => 5,
             SDL_GAMEPAD_BUTTON_BACK => m_buttons >= 10 ? 8 : 6,
             SDL_GAMEPAD_BUTTON_START => m_buttons >= 10 ? 9 : 7,
             _ => -1

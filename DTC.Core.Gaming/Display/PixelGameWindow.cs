@@ -55,7 +55,7 @@ public class PixelGameWindow : Window
         m_draw = UpdateFrame;
         Opened += (_, _) =>
         {
-            m_gamepad = GamepadController.TryOpen(m_game.SetGamepadKey);
+            m_gamepad = GamepadController.TryOpen(m_game.SetGamepadKey, m_game as IGamepadAim);
             if (m_gamepad != null)
                 m_gamepad.Connected += name =>
                 {

@@ -20,7 +20,7 @@ namespace DTC.Core.Gaming;
 public sealed class GameAudio : IDisposable
 {
     internal const float EffectVolume = 0.8f;
-    private readonly Dictionary<string, Sound> m_effects = [];
+    private readonly Dictionary<(string Path, int Voice), Sound> m_effects = [];
     private readonly object m_lock = new();
     private Music m_music;
     private MusicTrack? m_track;
@@ -48,17 +48,22 @@ public sealed class GameAudio : IDisposable
     public void Play(string path, float pan = 0.5f, float volume = 1) => Play(path, pan, volume, 1);
 
     /// <summary>Pitch is a playback rate multiplier. Values below one sound deeper and last longer.</summary>
-    public void Play(string path, float pan, float volume, float pitch)
+    public void Play(string path, float pan, float volume, float pitch) => Play(path, pan, volume, pitch, 0);
+
+    /// <summary>
+    /// Each voice plays independently so repeated effects can overlap. Reuse a bounded set of voice IDs.
+    /// </summary>
+    public void Play(string path, float pan, float volume, float pitch, int voice)
     {
         if (!float.IsFinite(pitch) || pitch <= 0) throw new ArgumentOutOfRangeException(nameof(pitch));
         lock (m_lock)
         {
             if (m_closed)
                 return;
-            if (!m_effects.TryGetValue(path, out var sound))
+            if (!m_effects.TryGetValue((path, voice), out var sound))
             {
                 sound = Raylib.LoadSound(path);
-                m_effects.Add(path, sound);
+                m_effects.Add((path, voice), sound);
             }
             if (Raylib.IsSoundValid(sound))
             {

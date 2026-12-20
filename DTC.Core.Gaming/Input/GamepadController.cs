@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Numerics;
 using Avalonia.Input;
 using SDL;
 using static SDL.SDL3;
@@ -14,6 +15,7 @@ public sealed unsafe class GamepadController : IDisposable
     private static readonly (SDL_GamepadButton Button, Key Key)[] Bindings =
     [
         (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, Key.LeftShift),
+        (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, Key.RightShift),
         (SDL_GAMEPAD_BUTTON_DPAD_LEFT, Key.Left), (SDL_GAMEPAD_BUTTON_DPAD_RIGHT, Key.Right),
         (SDL_GAMEPAD_BUTTON_DPAD_UP, Key.Up), (SDL_GAMEPAD_BUTTON_DPAD_DOWN, Key.Down),
         (SDL_GAMEPAD_BUTTON_WEST, Key.LeftCtrl), (SDL_GAMEPAD_BUTTON_NORTH, Key.Space),
@@ -22,15 +24,20 @@ public sealed unsafe class GamepadController : IDisposable
     ];
 
     private readonly Action<Key, bool> m_setKey;
+    private readonly IGamepadAim m_aim;
     private readonly List<GamepadDevice> m_devices = [];
     private GamepadDevice m_current;
     private uint m_sent;
     private long m_nextScan;
     public event Action<string> Connected;
 
-    private GamepadController(Action<Key, bool> setKey) => m_setKey = setKey;
+    private GamepadController(Action<Key, bool> setKey, IGamepadAim aim)
+    {
+        m_setKey = setKey;
+        m_aim = aim;
+    }
 
-    public static GamepadController TryOpen(Action<Key, bool> setKey)
+    public static GamepadController TryOpen(Action<Key, bool> setKey, IGamepadAim aim = null)
     {
         try
         {
@@ -42,7 +49,7 @@ public sealed unsafe class GamepadController : IDisposable
             // Avalonia owns the window and event loop. Poll SDL on the same UI thread.
             SDL_SetJoystickEventsEnabled(false);
             SDL_SetGamepadEventsEnabled(false);
-            return new GamepadController(setKey);
+            return new GamepadController(setKey, aim);
         }
         catch (DllNotFoundException e)
         {
@@ -81,20 +88,33 @@ public sealed unsafe class GamepadController : IDisposable
         // A held direction on an idle controller must not steal control back.
         foreach (var device in m_devices)
         {
+            bool wasAiming = device.Aim != Vector2.Zero;
+            if (m_aim != null) device.ReadAim();
             uint held = ReadButtons(device);
-            if (active && (held & ~device.Held) != 0)
+            if (active && ((held & ~device.Held) != 0 || !wasAiming && device.Aim != Vector2.Zero))
                 m_current = device;
             device.Held = held;
         }
         if (!active) m_current = null;
         if (previous != m_current) SendButtons(0);
         SendButtons(m_current?.Held ?? 0);
+        m_aim?.SetGamepadAim(m_current?.Aim ?? Vector2.Zero);
     }
 
-    private static uint ReadButtons(GamepadDevice device)
+    private uint ReadButtons(GamepadDevice device)
     {
         const int deadZone = 12000;
         var (x, y) = device.Direction();
+        // In twin-stick games Up can jump. Require a deliberate push towards twelve
+        // o'clock, with a wider release angle so small movements don't repeat the jump.
+        bool up = y < -deadZone;
+        if (m_aim != null)
+        {
+            up = device.StickUp
+                ? y < -14000 && -y > Math.Abs(x)
+                : y < -20000 && -y > Math.Abs(x) * 1.35f;
+            device.StickUp = up;
+        }
         uint held = 0;
         for (var i = 0; i < Bindings.Length; i++)
         {
@@ -103,8 +123,10 @@ public sealed unsafe class GamepadController : IDisposable
             {
                 Key.Left => x < -deadZone,
                 Key.Right => x > deadZone,
-                Key.Up => y < -deadZone,
+                Key.Up => up,
                 Key.Down => y > deadZone,
+                Key.Tab => device.LeftTrigger,
+                Key.LeftCtrl => device.RightTrigger,
                 _ => false
             }))
                 held |= 1u << i;
