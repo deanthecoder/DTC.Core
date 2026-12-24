@@ -15,6 +15,7 @@ public class PixelGameWindow : Window
     private const int TicksPerSecond = 60;
     private readonly Action<TimeSpan> m_draw;
     private long m_lastTick;
+    private double m_lastFrame;
     private readonly int[] m_frame;
     private readonly CrtDisplay m_image;
     private bool m_displayKeyHeld;
@@ -32,6 +33,12 @@ public class PixelGameWindow : Window
         TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false, IsVisible = false
     };
     private double m_noticeTime;
+
+    /// <summary>
+    /// Use the measured time between frames for games with their own simulation clock.
+    /// By default, updates are snapped to 60 Hz to absorb small variations in refresh timing.
+    /// </summary>
+    public bool UseMeasuredFrameTime { get; init; }
 
     public PixelGameWindow(IGameSession game, int width, int height, int scale = 3, bool crtAtDoubleScale = false, int thinScanlineCount = 0)
     {
@@ -133,12 +140,16 @@ public class PixelGameWindow : Window
             return;
         RequestAnimationFrame(m_draw);
 
-        // Round to the nearest simulation tick so a slightly early refresh
-        // doesn't repeat a frame. Skip extra refreshes on faster displays.
-        var tick = (long)(m_clock.Elapsed.TotalSeconds * TicksPerSecond + 0.5);
-        if (tick == m_lastTick)
+        // Skip extra refreshes on fast displays, but accept a full 16 ms callback
+        // even when it lands just inside the previous 60 Hz slot.
+        var now = m_clock.Elapsed.TotalSeconds;
+        var elapsed = now - m_lastFrame;
+        var tick = (long)(now * TicksPerSecond + 0.5);
+        if (tick == m_lastTick && (!UseMeasuredFrameTime || elapsed < 0.8 / TicksPerSecond))
             return;
-        var elapsed = (tick - m_lastTick) / (double)TicksPerSecond;
+        if (!UseMeasuredFrameTime)
+            elapsed = (tick - m_lastTick) / (double)TicksPerSecond;
+        m_lastFrame = now;
         m_lastTick = tick;
         m_gamepad?.Poll(IsActive);
         if (m_padNotice.IsVisible)
